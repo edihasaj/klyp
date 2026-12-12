@@ -68,9 +68,11 @@ on `EventHotKeyID.id`.
 
 When Accessibility access is available, it also installs a session event-tap
 fallback. This covers the macOS failure mode where Carbon reports a successful
-registration but silently stops delivering events. A per-binding debounce
-discards a delayed second delivery from the other path while allowing another
-press through the same path to toggle the picker promptly.
+registration but silently stops delivering events. Wake and unlock reuse the
+existing tap when it can be enabled. When a tap needs replacing or the app
+shuts down, Klyp detaches its run-loop source and invalidates its port. A
+per-binding debounce discards a delayed second delivery from the other path
+while allowing another press through the same path to toggle the picker promptly.
 
 Klyp asks for Accessibility at launch when it is not granted, and the menu bar
 context menu links to the relevant System Settings pane. When another app
