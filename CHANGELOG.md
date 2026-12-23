@@ -6,11 +6,13 @@ All notable changes to Klyp will be documented in this file. The format follows
 
 ## [Unreleased]
 
-## [0.1.24] - 2026-12-12
+## [0.1.24] - 2026-12-23
 
 ### Fixed
 - Keep a single keyboard shortcut event tap across wake and unlock. Retire the
   previous tap when replacing it so disabled taps do not accumulate.
+- A busy Klyp no longer holds up typing in other apps, including just after
+  wake. Its keyboard shortcut event tap now answers macOS from its own thread.
 
 ## [0.1.23] - 2026-10-12
 

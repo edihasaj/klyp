@@ -1,7 +1,6 @@
 import AppKit
 @preconcurrency import ApplicationServices
 import Carbon.HIToolbox
-@preconcurrency import CoreGraphics
 import Foundation
 
 /// One global shortcut Klyp wants to own.
@@ -55,14 +54,17 @@ final class HotkeyManager {
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var retryAttempts: [UInt32: Int] = [:]
     private var observersInstalled = false
-    private var eventTap: CFMachPort?
-    private var eventTapSource: CFRunLoopSource?
+    private let eventTap = HotkeyEventTap { id in
+        DispatchQueue.main.async { HotkeyManager.shared.fire(id, source: .eventTap) }
+    }
     private var debouncer = HotkeyDebouncer()
 
     /// Longest gap between retries. We never give up — an app that stole the
     /// shortcut may quit hours later, and the user shouldn't have to restart
     /// Klyp to get it back.
     private static let maxRetryDelay: Double = 60
+
+    private init() {}
 
     func register(_ binding: HotkeyBinding, onFire: @escaping () -> Void) {
         bindings[binding.id] = binding
@@ -91,7 +93,8 @@ final class HotkeyManager {
         bindings.removeAll()
         handlers.removeAll()
         debouncer = HotkeyDebouncer()
-        retireEventTap()
+        eventTap.setBindings([])
+        eventTap.retire()
     }
 
     /// Ask macOS for the permission used by paste-back and the independent
@@ -171,87 +174,14 @@ final class HotkeyManager {
     /// delivery path on machines where Klyp already has Accessibility access
     /// for paste-back. Carbon remains active for first-run toggle support.
     ///
-    /// Reuse the tap across wake and unlock notifications. Explicitly
-    /// invalidate a replaced port so disabled taps do not stay registered.
+    /// Called again on wake, unlock and app activation; a working tap is reused.
     private func installEventTapIfPossible() {
         guard !bindings.isEmpty, AXIsProcessTrusted() else {
-            retireEventTap()
+            eventTap.retire()
             return
         }
-        if let tap = eventTap, CFMachPortIsValid(tap),
-           let source = eventTapSource, CFRunLoopSourceIsValid(source) {
-            CGEvent.tapEnable(tap: tap, enable: true)
-            if CGEvent.tapIsEnabled(tap: tap) { return }
-        }
-        retireEventTap()
-
-        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
-        let userData = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: { _, type, event, userData in
-                guard let userData else { return Unmanaged.passUnretained(event) }
-                let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
-                return MainActor.assumeIsolated {
-                    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                        if let tap = manager.eventTap { CGEvent.tapEnable(tap: tap, enable: true) }
-                        return Unmanaged.passUnretained(event)
-                    }
-                    guard type == .keyDown else { return Unmanaged.passUnretained(event) }
-                    guard let id = manager.bindingID(for: event) else {
-                        return Unmanaged.passUnretained(event)
-                    }
-                    manager.fire(id, source: .eventTap)
-                    return nil
-                }
-            },
-            userInfo: userData
-        ) else {
-            NSLog("[Klyp] Hotkey event-tap fallback unavailable")
-            return
-        }
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            NSLog("[Klyp] Hotkey event-tap run-loop source unavailable")
-            return
-        }
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        eventTap = tap
-        eventTapSource = source
-        NSLog("[Klyp] Hotkey event-tap fallback installed")
-    }
-
-    /// Detach the tap's run-loop source and invalidate its mach port, so a
-    /// replaced or shutdown tap does not linger as a disabled session tap.
-    /// Safe to call when no tap is installed.
-    private func retireEventTap() {
-        if let source = eventTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        eventTapSource = nil
-        if let tap = eventTap {
-            CFMachPortInvalidate(tap)
-        }
-        eventTap = nil
-    }
-
-    private func bindingID(for event: CGEvent) -> UInt32? {
-        guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return nil }
-        let keyCode = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
-        let relevantFlags = event.flags.intersection([.maskControl, .maskShift, .maskAlternate, .maskCommand])
-        return bindings.values.first { binding in
-            guard binding.keyCode == keyCode else { return false }
-            var expected: CGEventFlags = []
-            if binding.modifiers & UInt32(controlKey) != 0 { expected.insert(.maskControl) }
-            if binding.modifiers & UInt32(shiftKey) != 0 { expected.insert(.maskShift) }
-            if binding.modifiers & UInt32(optionKey) != 0 { expected.insert(.maskAlternate) }
-            if binding.modifiers & UInt32(cmdKey) != 0 { expected.insert(.maskCommand) }
-            return relevantFlags == expected
-        }?.id
+        eventTap.setBindings(Array(bindings.values))
+        eventTap.install()
     }
 
     // MARK: - Self-healing

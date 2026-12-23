@@ -68,7 +68,9 @@ on `EventHotKeyID.id`.
 
 When Accessibility access is available, it also installs a session event-tap
 fallback. This covers the macOS failure mode where Carbon reports a successful
-registration but silently stops delivering events. Wake and unlock reuse the
+registration but silently stops delivering events. macOS holds every keystroke
+until an active tap answers, so `HotkeyEventTap` runs its callback on a
+dedicated thread and never waits for the main thread. Wake and unlock reuse the
 existing tap when it can be enabled. When a tap needs replacing or the app
 shuts down, Klyp detaches its run-loop source and invalidates its port. A
 per-binding debounce discards a delayed second delivery from the other path
