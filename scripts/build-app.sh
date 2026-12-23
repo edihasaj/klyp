@@ -23,6 +23,7 @@ fi
 cd "$APPDIR"
 xcodegen
 xcodebuild \
+  -project KlypApp.xcodeproj \
   -scheme Klyp \
   -configuration Release \
   -derivedDataPath build \
