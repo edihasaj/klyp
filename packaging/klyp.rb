@@ -1,6 +1,6 @@
 cask "klyp" do
-  version "0.1.23"
-  sha256 "26e1cc8c4d8cfbe02e7fa014f4b7d1026d0d9ac957db19e65e0c1e388f513ca3"
+  version "0.1.24"
+  sha256 "2c4d6b3707946546dc75564f9f42a577e079decb4c6ca5dc07120ead172ea8cb"
 
   url "https://github.com/edihasaj/klyp/releases/download/v#{version}/Klyp.app.zip"
   name "Klyp"
