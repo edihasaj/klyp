@@ -26,6 +26,7 @@ xcodebuild \
   -project KlypApp.xcodeproj \
   -scheme Klyp \
   -configuration Release \
+  -destination 'generic/platform=macOS' \
   -derivedDataPath build \
   CODE_SIGN_IDENTITY="$SIGN_ID" \
   CODE_SIGN_STYLE=Manual \
@@ -34,6 +35,15 @@ xcodebuild \
   | tail -40
 
 APP_PATH="$APPDIR/build/Build/Products/Release/Klyp.app"
+
+# Releases support Intel and Apple silicon.
+ARCHS_BUILT="$(/usr/bin/lipo -archs "$APP_PATH/Contents/MacOS/Klyp")"
+for arch in arm64 x86_64; do
+  if [[ " $ARCHS_BUILT " != *" $arch "* ]]; then
+    echo "error: Klyp was built for '$ARCHS_BUILT', missing $arch" >&2
+    exit 1
+  fi
+done
 
 # Re-sign deeply with hardened runtime + timestamp when using Developer ID, so
 # the embedded Swift dylibs and the app bundle all get the same treatment.
